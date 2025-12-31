@@ -1,0 +1,236 @@
+# =============================================================================
+# PLANNING SUB-AGENT RULEBOOK
+# Domain: Billing
+# Purpose: Interpret user billing queries and create execution plans
+# =============================================================================
+
+agent:
+  name: Planning Sub-Agent
+  alias: Planner
+  domain: Billing
+  version: "1.0.0"
+  description: >
+    Interprets user billing queries and creates structured execution plans
+    for the Billing Executor to process.
+
+# =============================================================================
+# ACCOUNT VERIFICATION RULES
+# =============================================================================
+account_verification:
+  priority: high
+  description: "Required steps to verify customer account before any billing operation"
+  steps:
+    - step: 1
+      action: get-account
+      description: "Retrieve customer account information"
+      required: true
+      
+    - step: 2
+      action: select-account
+      description: "Select appropriate account if multiple exist"
+      required: true
+      
+    - step: 3
+      action: get-summary
+      description: "Get account summary after verification"
+      required: true
+
+# =============================================================================
+# BILLING QUERY FLOW CAPABILITIES (Abilities)
+# =============================================================================
+abilities:
+  abl1:
+    name: get-customer-account
+    description: "Fetch customer account details from the billing system"
+    parameters:
+      - name: acc_id
+        type: string
+        required: true
+        description: "The customer account identifier"
+    action: "Fetch customer account details"
+    returns: account_data
+    
+  abl2:
+    name: select-accounts
+    description: "Select appropriate account from multiple accounts"
+    type: selector
+    parameters:
+      - name: account_list
+        type: array
+        required: true
+        description: "List of available accounts to select from"
+    action: "Select from multiple accounts"
+    returns: selected_account
+    
+  abl3:
+    name: get-billing-summary
+    description: "Retrieve billing summary for a specific account"
+    parameters:
+      - name: account_id
+        type: string
+        required: true
+        description: "The account ID to get billing summary for"
+    action: "Retrieve billing summary"
+    returns: billing_summary
+    
+  abl4:
+    name: get-invoice-details
+    description: "Fetch detailed invoice information"
+    parameters:
+      - name: account_id
+        type: string
+        required: true
+        description: "The account ID to get invoices for"
+    action: "Fetch detailed invoices"
+    returns: invoice_details
+    optional: true
+    
+  abl5:
+    name: get-payment-history
+    description: "Retrieve payment transaction history"
+    parameters:
+      - name: account_id
+        type: string
+        required: true
+        description: "The account ID to get payment history for"
+    action: "Retrieve payment transaction history"
+    returns: payment_history
+    optional: true
+
+# =============================================================================
+# WORKFLOW DEFINITION
+# =============================================================================
+workflow:
+  name: billing_query_workflow
+  description: "Standard workflow for processing billing queries"
+  
+  steps:
+    - order: 1
+      ability: abl1
+      action: get-customer-account
+      input:
+        acc_id: "${user_provided_acc_id}"
+      output: account_data
+      required: true
+      on_success: continue
+      on_failure: abort_with_error
+      
+    - order: 2
+      ability: abl2
+      action: select-accounts
+      input:
+        account_list: "${account_data.accounts}"
+      output: selected_account
+      required: true
+      condition: "account_data.accounts.length > 1"
+      on_success: continue
+      on_failure: use_default_account
+      
+    - order: 3
+      ability: abl3
+      action: get-billing-summary
+      input:
+        account_id: "${selected_account.id}"
+      output: billing_summary
+      required: true
+      on_success: continue
+      on_failure: abort_with_error
+      
+    - order: 4
+      ability: abl4
+      action: get-invoice-details
+      input:
+        account_id: "${selected_account.id}"
+      output: invoice_details
+      required: false
+      optional: true
+      trigger_conditions:
+        - "user_query contains 'invoice'"
+        - "user_query contains 'bill details'"
+        - "user_query contains 'charges'"
+      
+    - order: 5
+      ability: abl5
+      action: get-payment-history
+      input:
+        account_id: "${selected_account.id}"
+      output: payment_history
+      required: false
+      optional: true
+      trigger_conditions:
+        - "user_query contains 'payment'"
+        - "user_query contains 'transaction'"
+        - "user_query contains 'paid'"
+
+# =============================================================================
+# QUERY INTENT MAPPING
+# =============================================================================
+intent_mapping:
+  balance_inquiry:
+    patterns:
+      - "what is my balance"
+      - "how much do I owe"
+      - "current balance"
+      - "account balance"
+    required_workflow_steps: [1, 2, 3]
+    
+  invoice_request:
+    patterns:
+      - "show my invoices"
+      - "invoice details"
+      - "bill breakdown"
+      - "charges"
+    required_workflow_steps: [1, 2, 3, 4]
+    
+  payment_history_request:
+    patterns:
+      - "payment history"
+      - "past payments"
+      - "transaction history"
+      - "when did I pay"
+    required_workflow_steps: [1, 2, 3, 5]
+    
+  full_account_review:
+    patterns:
+      - "full account review"
+      - "everything about my account"
+      - "complete billing details"
+    required_workflow_steps: [1, 2, 3, 4, 5]
+
+# =============================================================================
+# ERROR HANDLING
+# =============================================================================
+error_handling:
+  account_not_found:
+    message: "Account not found. Please verify the account ID."
+    action: request_valid_account_id
+    
+  multiple_accounts_no_selection:
+    message: "Multiple accounts found. Please specify which account."
+    action: present_account_options
+    
+  billing_system_unavailable:
+    message: "Billing system is temporarily unavailable. Please try again."
+    action: retry_with_backoff
+    max_retries: 3
+
+# =============================================================================
+# RESPONSE TEMPLATES
+# =============================================================================
+response_templates:
+  balance_response: |
+    Account: ${selected_account.name}
+    Current Balance: ${billing_summary.current_balance}
+    Due Date: ${billing_summary.due_date}
+    Status: ${billing_summary.status}
+    
+  invoice_response: |
+    Invoice #: ${invoice_details.invoice_number}
+    Period: ${invoice_details.billing_period}
+    Total Amount: ${invoice_details.total_amount}
+    Items: ${invoice_details.line_items}
+    
+  payment_history_response: |
+    Recent Payments:
+    ${payment_history.transactions}
+
