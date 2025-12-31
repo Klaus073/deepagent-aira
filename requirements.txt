@@ -1,0 +1,15 @@
+# Deep Agents - Multi-Agent Billing Support System
+# Required dependencies
+
+# Core dependencies
+deepagents>=0.1.0
+langchain>=0.3.0
+langchain-openai>=0.2.0
+langgraph>=0.2.0
+
+# Environment and configuration
+python-dotenv>=1.0.0
+pyyaml>=6.0.0
+
+# Type checking (optional, for development)
+pydantic>=2.0.0
